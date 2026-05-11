@@ -1,63 +1,88 @@
-const messagesEl = document.getElementById('messages');
-const inputEl = document.getElementById('messageInput');
-const sendBtn = document.getElementById('sendBtn');
+document.addEventListener('DOMContentLoaded', () => {
+    const messagesEl = document.getElementById('messages');
+    const inputEl = document.getElementById('messageInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const logoContainer = document.getElementById('logoContainer');
+    const chatTitle = document.getElementById('chatTitle');
+    const sidebar = document.getElementById('sidebarMenu');
+    const overlay = document.getElementById('menuOverlay');
+    const menuBtn = document.getElementById('menuBtn');
+    const closeBtn = document.getElementById('closeMenuBtn');
+    const newChatBtn = document.getElementById('newChatBtn');
 
-let history = [];
+    let history = [];
+    let isFirstMessage = true;
 
-sendBtn.onclick = sendMessage;
+    // Controle da Sidebar
+    const toggleMenu = (show) => {
+        if(show) { sidebar.classList.add('open'); overlay.classList.add('visible'); }
+        else { sidebar.classList.remove('open'); overlay.classList.remove('visible'); }
+    };
 
-async function sendMessage() {
-  const text = inputEl.value.trim();
-  if (!text) return;
+    menuBtn.onclick = () => toggleMenu(true);
+    closeBtn.onclick = () => toggleMenu(false);
+    overlay.onclick = () => toggleMenu(false);
 
-  addMessage('user', text);
-  history.push({ role: 'user', content: text });
+    // Resetar para nova conversa
+    newChatBtn.onclick = (e) => {
+        e.preventDefault();
+        messagesEl.innerHTML = '';
+        history = [];
+        isFirstMessage = true;
+        chatTitle.classList.add('hidden');
+        chatTitle.classList.remove('visible');
+        logoContainer.classList.add('visible');
+        logoContainer.classList.remove('hidden');
+        toggleMenu(false);
+    };
 
-  inputEl.value = '';
+    function generateTitle(text) {
+        const words = text.split(' ');
+        return words.length > 3 ? words.slice(0, 3).join(' ') + '...' : text;
+    }
 
-  const reply = await callOpenAI();
-  addMessage('assistant', reply);
+    async function sendMessage() {
+        const text = inputEl.value.trim();
+        if(!text) return;
 
-  history.push({ role: 'assistant', content: reply });
-}
+        if (isFirstMessage) {
+            chatTitle.textContent = generateTitle(text);
+            logoContainer.classList.add('hidden');
+            logoContainer.classList.remove('visible');
+            chatTitle.classList.add('visible');
+            chatTitle.classList.remove('hidden');
+            isFirstMessage = false;
+        }
 
-function addMessage(role, content) {
-  const div = document.createElement('div');
-  div.className = 'msg ' + role;
+        addMessage('user', text);
+        history.push({role: 'user', content: text});
+        inputEl.value = '';
 
-  const bubble = document.createElement('div');
-  bubble.className = 'msg-content';
-  bubble.textContent = content;
+        const loadingDiv = addMessage('assistant', '...');
+        try {
+            const res = await fetch("/chat", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({history})
+            });
+            const data = await res.json();
+            loadingDiv.remove();
+            addMessage('assistant', data.reply);
+            history.push({role: 'assistant', content: data.reply});
+        } catch(e) { 
+            loadingDiv.textContent = "Erro de conexão."; 
+        }
+    }
 
-  div.appendChild(bubble);
-  messagesEl.appendChild(div);
+    sendBtn.onclick = sendMessage;
+    inputEl.onkeydown = (e) => { if(e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } };
 
-  messagesEl.scrollTop = messagesEl.scrollHeight;
-}
-
-async function callOpenAI() {
-  const API_KEY = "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"; // não seja essa pessoa que comita isso no GitHub
-
-  try {
-    const res = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + API_KEY
-      },
-      body: JSON.stringify({
-        model: "gpt-4.1-mini",
-        input: history.map(m => ({
-          role: m.role,
-          content: m.content
-        }))
-      })
-    });
-
-    const data = await res.json();
-
-    return data.output?.[0]?.content?.[0]?.text || "Sem resposta";
-  } catch (err) {
-    return "Erro: " + err.message;
-  }
-}
+    function addMessage(role, content) {
+        const div = document.createElement('div');
+        div.className = `msg ${role}`;
+        div.innerHTML = `<div class="msg-content">${content}</div>`;
+        messagesEl.appendChild(div);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        return div;
+    }
+});
